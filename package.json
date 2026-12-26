@@ -1,0 +1,47 @@
+{
+  "name": "evm-slots-provably-fair",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Provably fair EVM slots settled by a keccak-256 random oracle and a published hash chain.",
+  "license": "MIT",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "coverage": "hardhat coverage",
+    "chain": "hardhat node",
+    "generate-chain": "hardhat run scripts/generate-hash-chain.ts",
+    "deploy:local": "hardhat run scripts/deploy.ts --network localhost",
+    "deploy:sepolia": "hardhat run scripts/deploy.ts --network sepolia",
+    "fulfill:local": "hardhat run scripts/fulfill.ts --network localhost",
+    "keeper:local": "hardhat run scripts/keeper.ts --network localhost",
+    "verify-spin": "hardhat run scripts/verify-spin.ts",
+    "simulate-rtp": "hardhat run scripts/simulate-rtp.ts",
+    "frontend": "vite --config frontend/vite.config.ts",
+    "frontend:build": "vite build --config frontend/vite.config.ts",
+    "frontend:preview": "vite preview --config frontend/vite.config.ts"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^5.0.0",
+    "@typechain/ethers-v6": "^0.5.1",
+    "@typechain/hardhat": "^9.1.0",
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "dotenv": "^16.4.7",
+    "hardhat": "^2.22.18",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.6"
+  },
+  "dependencies": {
+    "@noble/hashes": "^1.6.1",
+    "@openzeppelin/contracts": "^5.2.0",
+    "ethers": "^6.13.5",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  }
+}
