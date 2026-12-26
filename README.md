@@ -1,111 +1,115 @@
-# Solana Lottery (backend + React + MongoDB)
+# EVM Slots Provably Fair
 
-A full-stack **lottery-style** game on Solana **without an on-chain lottery program**. The stack is **TypeScript** end to end: **Node.js** (Express) + **React** (Vite). Players pay the house **treasury** with a normal SOL transfer; the backend verifies the transaction via **web3.js**, records **tickets** and **rounds** in **MongoDB**, and an operator runs **draw** and optional **payout** through admin HTTP APIs.
+Production-oriented 5×3 video slot for EVM chains. Outcomes are derived from a
+**keccak-256 random oracle**: the house commits to a hash chain, the player
+supplies a client seed, and anyone can recompute every reel stop after the
+reveal.
+
+For technical support, questions, or collaboration opportunities, feel free to contact me at [gmail: landitshark127@gmail.com, telegram: https://t.me/cutupcasino].
 
 ## Features
 
-- **Wallet connect** (Phantom) and **Sign-in with Solana**: ed25519 message signature → JWT session.
-- **Current round**: ticket price, cap, closing time, prize pool (sum of verified payments).
-- **Buy ticket**: client builds `SystemProgram.transfer` to treasury; after confirmation, backend validates the signature and creates a unique ticket (one purchase tx = one ticket).
-- **Draw**: cryptographically uniform winner selection among tickets; closes round and opens the next.
-- **Payout** (optional): treasury secret in env lets the server send the accumulated pool to the winner.
-- **Player UI**: play, my tickets, round history.
-- **Admin API**: bootstrap, create round (when none open), draw, payout, health.
+- Commit-reveal hash-chain oracle with in-order fulfillment
+- Player client seed mixed into every random word
+- On-chain 20-line slot evaluation with wilds and scatters
+- Bankroll reservation so accepted bets remain payable
+- Pull-payment claims and a one-hour oracle timeout refund
+- Independent verifier that does not trust the UI
+- Demo mode that runs the same math without a wallet
+- Target RTP ≈ 96.08% (see `docs/GAME_MATH.md`)
 
-## Repository layout
-
-| Path | Role |
-|------|------|
-| `backend/` | TypeScript Express API (`src/`), compiles to `dist/` |
-| `frontend/` | TypeScript React + Vite + Solana Wallet Adapter |
-
-## Prerequisites
+## Requirements
 
 - Node.js 18+
-- MongoDB
-- A Solana **treasury** keypair funded on the cluster you use (e.g. devnet)
-- Phantom (or compatible) wallet for players on the same cluster
+- npm
 
-## Configuration
+Dependencies are declared but **not installed** in this drop. Install them
+locally before compiling or running.
 
-1. Copy [`.env.example`](.env.example) values into `backend/.env` and `frontend/.env` as described in that file.
-2. Set `TREASURY_PUBLIC_KEY` to the public key that receives ticket SOL.
-3. Set `ADMIN_API_KEY` and keep it secret; all `/api/admin/*` routes require header `x-admin-key: <ADMIN_API_KEY>`.
-4. Optionally set `TREASURY_SECRET_KEY` (base58 **secret** of treasury) to enable automated winner payouts. **Never commit real secrets.**
-
-## Install and run
-
-From `backend/` and `frontend/` respectively (after copying env files):
+## Quick start
 
 ```bash
 npm install
+npx hardhat compile
+npx hardhat test
 ```
 
-**Backend**
+Local chain and deployment:
 
 ```bash
-cd backend
-npm run dev
+npx hardhat node
+npm run generate-chain
+npm run deploy:local
+npm run fulfill:local
+npm run keeper:local
 ```
 
-`npm run dev` uses [tsx](https://github.com/privatenumber/tsx) to run `src/index.ts` with watch mode. For production, run `npm run build` then `npm start` (executes `dist/index.js`).
-
-**Frontend** (dev server proxies `/api` to `http://localhost:4000` per `frontend/vite.config.ts`)
+Front end:
 
 ```bash
-cd frontend
-npm run dev
+npm run frontend
 ```
 
-Optional static analysis: `npm run typecheck` (runs `tsc --noEmit`).
+Demo mode works immediately. For on-chain mode, copy the deployed addresses into
+`.env` as `VITE_SLOT_MACHINE_ADDRESS` and `VITE_RANDOM_ORACLE_ADDRESS`.
 
-Open the printed local URL (default `http://localhost:5173`). Connect wallet → **Sign in** → **Buy 1 ticket**.
+## How a spin is verified
 
-## Operator workflow
+1. Read the commitment that was published before the bet.
+2. After settlement, take the revealed preimage, client seed, player, nonce, and request id.
+3. Check `keccak256(preimage) == previousCommitment`.
+4. Recompute
 
-1. **First launch**: if the database has no rounds, the server creates **round #1** using `DEFAULT_*` env values.
-2. While the round is **open**, players buy tickets (transfers verified on RPC).
-3. When **`closesAt`** is reached **or** `maxTickets` is sold, run draw:
+   `randomWord = keccak256(abi.encode(domain, preimage, clientSeed, player, nonce, requestId))`
 
-   `POST /api/admin/draw/<roundMongoId>`
+5. Derive stops with `keccak256(abi.encode(randomWord, reel)) & 31` and evaluate the paytable.
 
-   Header: `x-admin-key: <ADMIN_API_KEY>`
+CLI:
 
-   Response includes the winning wallet and ticket number; a **new open round** is created automatically.
+```bash
+PREVIOUS_COMMITMENT=0x... \
+PREIMAGE=0x... \
+CLIENT_SEED=0x... \
+PLAYER=0x... \
+NONCE=1 \
+REQUEST_ID=1 \
+LINE_BET_WEI=100000000000000 \
+npm run verify-spin
+```
 
-4. **Pay the winner** (optional):
+## Project layout
 
-   `POST /api/admin/payout/<closedRoundMongoId>`
+```text
+contracts/           Solidity oracle, slot machine, libraries, mocks
+src/                 Shared TypeScript math, oracle, and verifier
+test/                Hardhat tests
+scripts/             Deploy, fulfill, verify, RTP simulation
+frontend/            React UI (demo + on-chain)
+docs/                Protocol, math, architecture, security
+```
 
-   Requires `TREASURY_SECRET_KEY` and sufficient treasury SOL (pool + fees).
+## Documentation
 
-Other admin endpoints:
+- [Provably fair protocol](docs/PROVABLY_FAIR.md)
+- [Game math](docs/GAME_MATH.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Security notes](docs/SECURITY.md)
 
-- `POST /api/admin/bootstrap` — ensure at least one round exists (idempotent).
-- `POST /api/admin/rounds` — create a round only if **no** round is currently `open` (body: `ticketPriceLamports`, `maxTickets`, `durationHours`).
-- `GET /api/admin/health` — reports whether treasury payout key is configured.
+## Operator notes
 
-## Security notes
+- Generate the hash chain offline and publish only the tip.
+- Keep `secrets/hash-chain.json` out of git.
+- Fund `SlotMachine` before opening betting; each spin reserves `1800 × lines × lineBet`.
+- Run the fulfiller promptly. Players can refund after one hour, but later
+  requests still wait for the missing chain step.
 
-- **Trust model**: the house controls draw and payouts; there is **no** on-chain randomness or escrow. This matches a **custodial / backend-run** lottery.
-- **JWT**: protect `JWT_SECRET`; tokens prove wallet possession for API actions like registering a ticket.
-- **Replay**: each purchase transaction signature is stored **unique**; the same tx cannot mint two tickets.
-- **Production**: use HTTPS, strong `ADMIN_API_KEY`, rate limiting, and monitoring; consider holding treasury keys in a KMS or offline signer instead of raw env.
+## Responsible play
 
-## API summary (player)
+18+ only. Offer this software only where chance games are lawful. Provable
+fairness shows that a result was not altered after the bet; it does not remove
+the house edge or the risk of loss.
 
-| Method | Path | Auth |
-|--------|------|------|
-| POST | `/api/auth/nonce` | — |
-| POST | `/api/auth/verify` | — |
-| GET | `/api/lottery/public-config` | — |
-| GET | `/api/lottery/current` | — |
-| GET | `/api/lottery/rounds` | — |
-| GET | `/api/lottery/rounds/:roundNumber` | — |
-| POST | `/api/lottery/ticket` | Bearer JWT |
-| GET | `/api/lottery/my-tickets` | Bearer JWT |
+## Contact Information
 
-## 📧 Support
-
-- telegram: https://t.me/CasinoCutup
-- twitter:  https://x.com/CasinoCutup
+- Gmail: landitshark127@gmail.com
+- Telegram: https://t.me/cutupcasino
